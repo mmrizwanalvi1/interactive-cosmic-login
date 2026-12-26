@@ -1,0 +1,21 @@
+# ~/.config/systemd/user/cosmos-api.service
+# Flask facts API for /cosmos, bound to loopback only. nginx proxies
+# /cosmos/api/ to it. Runs as the deploy user (no root needed).
+[Unit]
+Description=Cosmos facts and page-open API (127.0.0.1:5010)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/cosmos
+Environment=PORT=5010
+Environment=COSMOS_VISIT_DB=%h/.local/state/cosmos/visits.sqlite
+UMask=0077
+ExecStart=%h/apps/cosmos/.venv/bin/gunicorn --bind 127.0.0.1:5010 --workers 2 --threads 2 --timeout 20 app:app
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

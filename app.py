@@ -2,8 +2,7 @@
 
 The /cosmic-login route serves the React build when available, with a
 fallback to the legacy Flask template for development.
-When the real login is ready, pass enable_real_auth=True along with
-login_action_url / google_login_url (see templates/login_cosmic.html).
+The React activity viewer authenticates using the Flask activity API.
 
 /api/cosmic-fact returns a random celestial object (image + short fact)
 pulled live from the Wikipedia REST API, with offline fallbacks.
@@ -18,7 +17,12 @@ import urllib.request
 
 from flask import Flask, abort, jsonify, render_template, send_from_directory
 
+from visits import register_visits
+from activity import register_activity
+
 app = Flask(__name__)
+register_visits(app)
+register_activity(app)
 BASE_DIR = Path(__file__).resolve().parent
 DIST_DIR = BASE_DIR / "dist"
 
@@ -140,6 +144,7 @@ def _serve_frontend_index():
     )
 
 
+@app.route("/interactive-cosmic-login/assets/<path:filename>")
 @app.route("/assets/<path:filename>")
 def frontend_assets(filename):
     asset_path = DIST_DIR / "assets" / filename
@@ -148,6 +153,7 @@ def frontend_assets(filename):
     return send_from_directory(DIST_DIR / "assets", filename)
 
 
+@app.route("/interactive-cosmic-login/")
 @app.route("/")
 def index():
     return _serve_frontend_index()

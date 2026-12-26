@@ -1,0 +1,18 @@
+[Unit]
+Description=Cosmos visitor log delivery to Elasticsearch
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/cosmos
+Environment=COSMOS_VISIT_DB=%h/.local/state/cosmos/visits.sqlite
+EnvironmentFile=%h/.config/cosmos/visits.env
+ExecStart=%h/apps/cosmos/.venv/bin/python visits.py
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

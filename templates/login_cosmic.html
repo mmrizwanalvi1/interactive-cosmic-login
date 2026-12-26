@@ -143,6 +143,9 @@
 
   </main>
 
-  <script type="module" src="{{ url_for('static', filename='js/cosmic-login.js') }}"></script>
+  <script type="module">
+    import { initCosmicLogin } from "{{ url_for('static', filename='js/cosmic-login.js') }}";
+    initCosmicLogin();
+  </script>
 </body>
 </html>

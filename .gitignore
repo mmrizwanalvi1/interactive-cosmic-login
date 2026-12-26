@@ -262,3 +262,6 @@ yarn-error.log*
 # Operating System Files
 .DS_Store
 Thumbs.db
+
+# /cosmos deployment build
+dist-cosmos/
