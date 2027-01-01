@@ -41,20 +41,7 @@ export function localSky(site, time) {
   return { positions, stars: new Matrix4().makeBasis(x, z, y.negate()) };
 }
 
-// An estimated longer-axis field of view, corrected for the crop applied
-// by object-fit: cover. Mobile browsers generally omit lens intrinsics.
-export function cameraFov(w, h, videoWidth, videoHeight, lens) {
-  const vw = videoWidth || w,
-    vh = videoHeight || h;
-  const scale = Math.max(w / vw, h / vh);
-  return MathUtils.radToDeg(
-    2 *
-      Math.atan(
-        (Math.tan(MathUtils.degToRad(lens / 2)) * h) /
-          (scale * Math.max(vw, vh)),
-      ),
-  );
-}
+export { cameraFov } from "./solarLook.js";
 
 export function inFrame(target, w, h, ar) {
   return (

@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useCallback,
   useLayoutEffect,
   useState,
   useRef,
@@ -7,13 +8,16 @@ import React, {
 } from "react";
 import {
   ArrowLeft,
+  ArrowUp,
+  Move,
+  Camera,
+  Compass,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Eye,
   EyeOff,
   Globe2,
-  List,
   MapPin,
   Minus,
   Plus,
@@ -34,6 +38,9 @@ import {
   wrap,
   transit,
 } from "./astronomy";
+import { Quaternion } from "three";
+import { cameraBearing, cameraProjection } from "./camera";
+import { useSkyCamera } from "./useSkyCamera";
 import { drawSky, hitTest } from "./chart";
 import "./sky.css";
 
@@ -69,8 +76,14 @@ function chooseStart(frame) {
     .sort((a, b) => b.center.dot(frame.up) - a.center.dot(frame.up))[0];
 }
 
-function Observer({ observer, apply, close }) {
-  const [time, setTime] = useState(dateText(observer.time));
+function Observer({
+  observer,
+  apply,
+  close,
+  live = false,
+  needsLocation = false,
+}) {
+  const [time, setTime] = useState(() => dateText(observer.time));
   return (
     <form
       className="sky-panel sky-observer"
@@ -80,17 +93,20 @@ function Observer({ observer, apply, close }) {
         apply({
           lat: Number(data.get("lat")),
           lon: Number(data.get("lon")),
-          time: Date.parse(time + "Z"),
+          time: live ? Date.now() : Date.parse(time + "Z"),
         });
       }}
     >
       <div>
-        <h3>View from Earth</h3>
+        <h3>{live ? "Set camera location" : "View from Earth"}</h3>
         <button type="button" aria-label="Close observer" onClick={close}>
           <X />
         </button>
       </div>
-      <p>Use decimal degrees. South and west are negative.</p>
+      <p>
+        {live && "Enter your current location. "}Use decimal degrees. South and
+        west are negative.
+      </p>
       <div>
         <label>
           Latitude
@@ -101,7 +117,7 @@ function Observer({ observer, apply, close }) {
             min="-90"
             max="90"
             step="any"
-            defaultValue={observer.lat}
+            defaultValue={needsLocation ? undefined : observer.lat}
           />
         </label>
         <label>
@@ -113,30 +129,35 @@ function Observer({ observer, apply, close }) {
             min="-180"
             max="180"
             step="any"
-            defaultValue={observer.lon}
+            defaultValue={needsLocation ? undefined : observer.lon}
           />
         </label>
       </div>
-      <label>
-        Date and time · UTC
-        <input
-          required
-          type="datetime-local"
-          min="1900-01-01T00:00"
-          max="2100-12-31T23:59"
-          value={time}
-          onChange={(e) => setTime(e.target.value)}
-        />
-      </label>
+      {!live && (
+        <label>
+          Date and time · UTC
+          <input
+            required
+            type="datetime-local"
+            min="1900-01-01T00:00"
+            max="2100-12-31T23:59"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+          />
+        </label>
+      )}
       <div>
-        <button type="button" onClick={() => setTime(dateText(Date.now()))}>
-          Now
-        </button>
+        {!live && (
+          <button type="button" onClick={() => setTime(dateText(Date.now()))}>
+            Now
+          </button>
+        )}
         <button className="primary">Update sky</button>
       </div>
       <p>
-        Ideal dark sky. Horizon positions are approximate. Daylight, terrain and
-        weather are excluded.
+        {live
+          ? "Use your current coordinates. The camera uses live time and your location stays on this device."
+          : "Ideal dark sky. Horizon positions are approximate. Daylight, terrain and weather are excluded."}
       </p>
     </form>
   );
@@ -154,7 +175,11 @@ function Browser({ select, selected, frame, close }) {
           f.name,
           f.meaning,
           ...f.ids.map((i) => stars[i].name),
-          f.id === "UMa" ? "Big Dipper" : f.id === "UMi" ? "Little Dipper" : "",
+          f.id === "UMa"
+            ? "Big Dipper"
+            : f.id === "UMi"
+              ? "Little Dipper North Star"
+              : "",
         ].join(" "),
       ).includes(norm(filter)),
   );
@@ -207,8 +232,109 @@ function Browser({ select, selected, frame, close }) {
   );
 }
 
+function CameraControls({ camera, observer, close, panel }) {
+  const { session, state, error, stop, start } = camera;
+  if (error)
+    return (
+      <section className="sky-message glass" role="alert">
+        <p>{error}</p>
+        <button onClick={stop}>Free look</button>
+        <button onClick={start}>Try again</button>
+      </section>
+    );
+  if (state.needsLocation || panel === "location")
+    return (
+      <Observer
+        live
+        needsLocation={state.needsLocation}
+        observer={observer}
+        close={state.needsLocation ? stop : close}
+        apply={({ lat, lon }) => {
+          session.current.location({ lat, lon });
+          close();
+        }}
+      />
+    );
+  const needsNorth = ["relative", "level"].includes(state.sensor);
+  if (needsNorth || panel === "align")
+    return (
+      <section className="sky-panel sky-align">
+        <div>
+          <h3>Align camera</h3>
+          <button
+            aria-label="Close alignment"
+            onClick={needsNorth ? stop : close}
+          >
+            <X />
+          </button>
+        </div>
+        <p>
+          Hold your phone upright. Point the rear camera toward true north,
+          level with the horizon.
+        </p>
+        <button
+          className="primary"
+          onClick={() => {
+            session.current.alignNorth();
+            close();
+          }}
+        >
+          Set north
+        </button>
+        <label>
+          Camera field of view
+          <input
+            aria-label="Camera field of view"
+            type="range"
+            min="40"
+            max="100"
+            defaultValue={session.current.lens}
+            onChange={(e) => session.current.setLens(e.target.valueAsNumber)}
+          />
+        </label>
+      </section>
+    );
+  if (!session.current?.ready)
+    return (
+      <section className="sky-message glass" role="status">
+        <p>
+          {!state.site
+            ? "Waiting for location…"
+            : !state.cameraReady
+              ? "Opening rear camera…"
+              : "Waiting for orientation…"}
+        </p>
+        <button onClick={stop}>Return to free look</button>
+      </section>
+    );
+  return null;
+}
+
 export default function Sky({ start, initial, close, save }) {
-  const [observer, setObserver] = useState(initial);
+  const [freeObserver, setObserver] = useState(initial);
+  const video = useRef(null),
+    paint = useRef(null),
+    pending = useRef(null);
+  const direction = useRef(null),
+    bearing = useRef(null);
+  const [renderError, setRenderError] = useState(false);
+  const redraw = useCallback(() => {
+    if (pending.current != null) return;
+    pending.current = requestAnimationFrame(() => {
+      pending.current = null;
+      paint.current?.();
+    });
+  }, []);
+  const camera = useSkyCamera(video, redraw);
+  const live = !!camera.state;
+  const ready = live && !camera.error && camera.session.current?.ready;
+  const observer = useMemo(
+    () =>
+      camera.state?.site
+        ? { ...camera.state.site, time: camera.state.time }
+        : freeObserver,
+    [freeObserver, camera.state?.site, camera.state?.time],
+  );
   const frame = useMemo(() => localFrame(observer), [observer]);
   const [selected, setSelected] = useState(
     () => byCode.get(start) || chooseStart(frame),
@@ -230,6 +356,17 @@ export default function Sky({ start, initial, close, save }) {
   const peak = transit(selected, observer);
   const visible = layers.lines || layers.names || layers.bounds;
   const previous = useRef(layers);
+  function mode(useCamera) {
+    if (useCamera === live) return;
+    setPanel("");
+    setHover(null);
+    touches.current.clear();
+    if (useCamera) camera.start();
+    else camera.stop();
+  }
+  useEffect(() => {
+    if (!live && (panel === "align" || panel === "location")) setPanel("");
+  }, [live, panel]);
   const switchPanel = (name) => {
     setHover(null);
     setPanel((p) => (p === name ? "" : name));
@@ -243,7 +380,7 @@ export default function Sky({ start, initial, close, save }) {
   }
   function select(f) {
     setSelected(f);
-    setView(aim(f, frame));
+    setView(aim(f, localFrame(freeObserver)));
     setLayers((old) => ({ ...old, details: true, lines: true }));
     setPanel("");
     setHover(null);
@@ -257,6 +394,8 @@ export default function Sky({ start, initial, close, save }) {
     );
   }
   function zoom(factor) {
+    if (live) return;
+    setHover(null);
     setView((v) => ({
       ...v,
       all: false,
@@ -264,10 +403,17 @@ export default function Sky({ start, initial, close, save }) {
     }));
   }
   function pan(dx, dy) {
+    if (live) return;
     setView((v) => ({
       ...v,
       all: false,
-      az: wrap(v.az - (dx * v.fov) / Math.min(innerWidth, innerHeight)),
+      // A degree of azimuth covers less sky near the zenith.
+      az: wrap(
+        v.az -
+          (dx * v.fov) /
+            (Math.min(innerWidth, innerHeight) *
+              Math.max(0.25, Math.cos((v.alt * Math.PI) / 180))),
+      ),
       alt: Math.min(
         90,
         Math.max(-90, v.alt + (dy * v.fov) / Math.min(innerWidth, innerHeight)),
@@ -275,15 +421,92 @@ export default function Sky({ start, initial, close, save }) {
     }));
   }
   useLayoutEffect(() => {
-    const redraw = () => {
-      hits.current = drawSky(canvas.current, frame, view, selected, layers);
+    paint.current = () => {
+      const session = camera.session.current;
+      try {
+        let lens = null;
+        const node = canvas.current;
+        if (live && !ready) {
+          // Keep the video unobstructed while setting north or entering
+          // coordinates. Stale free-look positions must not appear on it.
+          hits.current = [];
+          return;
+        }
+        if (!node?.clientWidth || !node.clientHeight) return;
+        if (ready && session?.ready) {
+          const pose = {
+            quaternion: new Quaternion(),
+            videoSize: session.videoSize,
+            lens: session.lens,
+          };
+          session.aim(pose);
+          lens = cameraProjection(
+            frame,
+            pose,
+            node.clientWidth,
+            node.clientHeight,
+          );
+          if (direction.current) {
+            const cue = cameraBearing(selected, frame, lens.axes);
+            const centered = cue && cue.angle < 3;
+            direction.current.style.visibility =
+              !cue || centered ? "hidden" : "visible";
+            if (cue)
+              direction.current.style.transform = "rotate(" + cue.turn + "deg)";
+            const message = !cue
+              ? "Below horizon"
+              : centered
+                ? "Centered"
+                : Math.round(cue.angle) + "° away";
+            if (bearing.current.textContent !== message)
+              bearing.current.textContent = message;
+          }
+        }
+        hits.current = drawSky(
+          canvas.current,
+          frame,
+          view,
+          selected,
+          layers,
+          lens,
+        );
+      } catch (err) {
+        console.error("Unable to render the star chart", err);
+        hits.current = [];
+        paint.current = null;
+        setRenderError(true);
+      }
     };
-    redraw();
-    window.addEventListener("resize", redraw);
-    return () => window.removeEventListener("resize", redraw);
-  }, [frame, view, selected, layers]);
+    if (!renderError) redraw();
+  }, [
+    frame,
+    view,
+    selected,
+    layers,
+    live,
+    ready,
+    camera.session,
+    redraw,
+    renderError,
+  ]);
   useEffect(() => {
-    canvas.current.focus();
+    const node = canvas.current;
+    node.focus({ preventScroll: true });
+    const resize =
+      typeof ResizeObserver === "function" ? new ResizeObserver(redraw) : null;
+    resize?.observe(node);
+    window.addEventListener("resize", redraw);
+    node.addEventListener("contextrestored", redraw);
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener("resize", redraw);
+      node.removeEventListener("contextrestored", redraw);
+      cancelAnimationFrame(pending.current);
+      pending.current = null;
+      paint.current = null;
+    };
+  }, [redraw]);
+  useEffect(() => {
     const wheel = (e) => {
       e.preventDefault();
       zoom(Math.exp(Math.min(0.3, Math.max(-0.3, e.deltaY * 0.0015))));
@@ -291,21 +514,30 @@ export default function Sky({ start, initial, close, save }) {
     const node = canvas.current;
     node.addEventListener("wheel", wheel, { passive: false });
     return () => node.removeEventListener("wheel", wheel);
-  }, []);
+  }, [live]);
   useEffect(() => {
     function key(e) {
       if (e.key === "Escape") {
         if (panel) setPanel("");
+        else if (live) mode(false);
         else close();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input"))
         return;
+      if (live && !ready) return;
       if (e.key === "/") {
         e.preventDefault();
         setPanel("browse");
       }
       if (panel) return;
+      if (!live) {
+        const step = Math.min(innerWidth, innerHeight) * 0.045;
+        if (e.key === "w") pan(0, step);
+        if (e.key === "s") pan(0, -step);
+        if (e.key === "a") pan(step, 0);
+        if (e.key === "d") pan(-step, 0);
+      }
       if (e.key === "c" || e.key === "C") close();
       if (e.key === "l" || e.key === "L") toggle();
       if (e.key === "ArrowRight") next(1);
@@ -335,6 +567,7 @@ export default function Sky({ start, initial, close, save }) {
     if (!moved.current && Math.hypot(dx, dy) < 4) return;
     moved.current = true;
     points.set(e.pointerId, e);
+    if (live) return;
     if (oldGap && gap()) zoom(oldGap / gap());
     else if (points.size === 1) pan(dx, dy);
   }
@@ -357,15 +590,25 @@ export default function Sky({ start, initial, close, save }) {
   }
   return (
     <section
-      className="earth-sky"
+      className={`earth-sky${live ? " sky-live" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label="Constellations from Earth"
     >
+      <video
+        ref={video}
+        className="camera-feed"
+        autoPlay
+        muted
+        playsInline
+        hidden={!live || !!camera.error}
+        aria-hidden="true"
+      />
       <canvas
         ref={canvas}
         tabIndex={-1}
         aria-label="Interactive star chart"
+        hidden={live && !ready}
         style={{ cursor: hover ? "pointer" : undefined }}
         onPointerDown={(e) => {
           points.set(e.pointerId, e);
@@ -399,19 +642,20 @@ export default function Sky({ start, initial, close, save }) {
           <ArrowLeft />
           <span>Back to space</span>
         </button>
-        <button
-          className="glass sky-time"
-          aria-label="Observer location and time"
-          onClick={() => switchPanel("observer")}
+        <div
+          className="sky-modes-switch glass"
+          role="group"
+          aria-label="Constellation mode"
         >
-          <MapPin />
-          {coordinate(observer.lat, "N", "S")}{" "}
-          {coordinate(observer.lon, "E", "W")}
-          <Clock3 />
-          <time dateTime={new Date(observer.time).toISOString()}>
-            {dateText(observer.time).replace("T", " ")} UTC
-          </time>
-        </button>
+          <button aria-pressed={!live} onClick={() => mode(false)}>
+            <Move />
+            Free look
+          </button>
+          <button aria-pressed={live} onClick={() => mode(true)}>
+            <Camera />
+            Camera
+          </button>
+        </div>
         <button
           className="glass"
           aria-label={visible ? "Hide constellations" : "Show constellations"}
@@ -422,7 +666,35 @@ export default function Sky({ start, initial, close, save }) {
           <span>{visible ? "Hide" : "Show"} patterns</span>
         </button>
       </div>
-      {!view.all && layers.details && (
+      {(!live || ready) && (
+        <button
+          className="glass sky-time"
+          aria-label="Observer location and time"
+          onClick={() => switchPanel(live ? "location" : "observer")}
+        >
+          <MapPin />
+          {coordinate(observer.lat, "N", "S")}{" "}
+          {coordinate(observer.lon, "E", "W")}
+          {live ? (
+            <span className="sky-live-dot">Live</span>
+          ) : (
+            <>
+              <Clock3 />
+              <time dateTime={new Date(observer.time).toISOString()}>
+                {dateText(observer.time).replace("T", " ")} UTC
+              </time>
+            </>
+          )}
+        </button>
+      )}
+      {ready && visible && (
+        <div className="sky-direction glass">
+          <ArrowUp ref={direction} />
+          <b>{selected.name}</b>
+          <span ref={bearing} />
+        </div>
+      )}
+      {!live && !view.all && layers.details && (
         <section className="sky-details" key={selected.id} aria-live="polite">
           <div className="kicker">Sky from Earth · {selected.id}</div>
           <h2>{selected.name}</h2>
@@ -481,70 +753,102 @@ export default function Sky({ start, initial, close, save }) {
           </div>
         </section>
       )}
-      <div className="sky-tools glass">
-        <button aria-label="Zoom in" onClick={() => zoom(0.77)}>
-          <Plus />
-        </button>
-        <button aria-label="Zoom out" onClick={() => zoom(1.3)}>
-          <Minus />
-        </button>
-        <button
-          aria-label="Center constellation"
-          title="Center constellation"
-          onClick={() => select(selected)}
-        >
-          <RotateCcw />
-        </button>
-        {!view.all && (
-          <button
-            aria-label="Constellation details"
-            aria-pressed={layers.details}
-            onClick={() => setLayers({ ...layers, details: !layers.details })}
-          >
-            <Info />
+      {!live && (
+        <div className="sky-tools glass">
+          <button aria-label="Zoom in" onClick={() => zoom(0.77)}>
+            <Plus />
           </button>
-        )}
-      </div>
-      <div className="sky-bottom">
-        <button
-          className="glass"
-          aria-label="Browse 88 constellations"
-          onClick={() => switchPanel("browse")}
-        >
-          <List />
-          Browse 88
-        </button>
-        <div className="sky-options glass">
-          {[
-            ["lines", "Lines"],
-            ["names", "Names"],
-            ["bounds", "Borders"],
-          ].map(([key, title]) => (
+          <button aria-label="Zoom out" onClick={() => zoom(1.3)}>
+            <Minus />
+          </button>
+          <button
+            aria-label="Center constellation"
+            title="Center constellation"
+            onClick={() => select(selected)}
+          >
+            <RotateCcw />
+          </button>
+          {!view.all && (
             <button
-              key={key}
-              aria-pressed={layers[key]}
-              onClick={() => setLayers({ ...layers, [key]: !layers[key] })}
+              aria-label="Constellation details"
+              aria-pressed={layers.details}
+              onClick={() => setLayers({ ...layers, details: !layers.details })}
             >
-              {title}
+              <Info />
             </button>
-          ))}
+          )}
         </div>
-        <button
-          className="glass"
-          aria-label="Full sky"
-          aria-pressed={!!view.all}
-          onClick={() => (view.all ? select(selected) : setView(full))}
-        >
-          <Globe2 />
-          <span>{view.all ? "Focus" : "Full sky"}</span>
-        </button>
-      </div>
-      <div className="sky-caption">
-        {view.all
-          ? "Above the horizon · Zenith at center"
-          : "Drag to look around · Scroll to zoom · Select a pattern"}
-      </div>
-      {panel && (
+      )}
+      {(!live || ready) && (
+        <div className="sky-bottom">
+          <button
+            className="glass"
+            aria-label="Browse 88 constellations"
+            onClick={() => switchPanel("browse")}
+          >
+            <Search />
+            Browse 88
+          </button>
+          <div className="sky-options glass">
+            {[
+              ["lines", "Lines"],
+              ["names", "Names"],
+              ["bounds", "Borders"],
+            ].map(([key, title]) => (
+              <button
+                key={key}
+                aria-pressed={layers[key]}
+                onClick={() => setLayers({ ...layers, [key]: !layers[key] })}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+          {live ? (
+            <button
+              className="glass"
+              aria-label="Align camera"
+              onClick={() => switchPanel("align")}
+            >
+              <Compass />
+              <span>Align</span>
+            </button>
+          ) : (
+            <button
+              className="glass"
+              aria-label="Full sky"
+              aria-pressed={!!view.all}
+              onClick={() => (view.all ? select(selected) : setView(full))}
+            >
+              <Globe2 />
+              <span>{view.all ? "Focus" : "Full sky"}</span>
+            </button>
+          )}
+        </div>
+      )}
+      {!live && (
+        <div className="sky-caption">
+          {view.all
+            ? "Above the horizon · Zenith at center"
+            : "Drag to look around · Scroll to zoom · Select a pattern"}
+        </div>
+      )}
+      {live && !renderError && (panel !== "browse" || camera.error) && (
+        <CameraControls
+          camera={camera}
+          observer={observer}
+          panel={panel}
+          close={() => setPanel("")}
+        />
+      )}
+      {renderError && (
+        <div className="sky-message glass" role="alert">
+          <p>Unable to draw the sky. Try again or return to space.</p>
+          <button onClick={() => setRenderError(false)}>Retry</button>
+          <button onClick={close}>Exit</button>
+        </div>
+      )}
+      {!camera.error && (panel === "browse" || panel === "observer") && (
         <>
           <div className="sky-scrim" onClick={() => setPanel("")} />
           {panel === "browse" ? (

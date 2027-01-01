@@ -544,3 +544,127 @@ test("Moon guidance follows the active sky camera, then restores its label when 
     assert.equal(labels.children[moon.index].hidden, false);
   }
 });
+
+const { cameraProjection, cameraBearing } =
+  await vite.ssrLoadModule("/src/sky/camera.js");
+const { drawSky, hitTest } = await vite.ssrLoadModule("/src/sky/chart.js");
+
+test("the constellation camera matches the lens center, screen roll and horizon", () => {
+  const frame = localFrame({
+    lat: 25,
+    lon: 48,
+    time: Date.UTC(2026, 11, 26, 18),
+  });
+  const pose = new T.Quaternion().setFromAxisAngle(
+    new T.Vector3(1, 0, 0),
+    Math.PI / 6,
+  );
+  const camera = { quaternion: pose, videoSize: [720, 1280], lens: 67 };
+  const { forward, right, top } = viewingAxes(frame, 0, 30);
+  const { project, axes } = cameraProjection(frame, camera, 390, 844);
+  const center = project(forward);
+  assert.ok(Math.abs(center.x - 195) < 1e-6 && Math.abs(center.y - 422) < 1e-6);
+  const east = forward.clone().addScaledVector(right, 0.1).normalize();
+  assert.ok(project(east).x > 195);
+  assert.ok(
+    project(forward.clone().addScaledVector(top, 0.1).normalize()).y < 422,
+  );
+  assert.equal(project(viewingAxes(frame, 0, -1).forward), null);
+  assert.equal(project(viewingAxes(frame, 180, 10).forward), null);
+  assert.ok(
+    Math.abs(cameraBearing({ center: east }, frame, axes).turn - 90) < 1e-6,
+  );
+  pose.multiply(
+    new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2),
+  );
+  const landscape = cameraProjection(frame, camera, 844, 390);
+  assert.ok(landscape.project(east).y > 195);
+  assert.ok(Math.abs(landscape.project(forward).x - 422) < 1e-6);
+  for (const f of constellations) {
+    const cue = cameraBearing(f, frame, axes);
+    if (cue)
+      assert.ok(
+        Number.isFinite(cue.angle) && Number.isFinite(cue.turn),
+        f.name,
+      );
+    else
+      assert.ok(
+        f.ids.every((i) => stars[i].point.dot(frame.up) < 0),
+        f.name,
+      );
+  }
+});
+
+test("the sky canvas reuses glow textures, keeps the horizon bounded and clears the camera overlay", (t) => {
+  const frame = localFrame({
+    lat: 25,
+    lon: 48,
+    time: Date.UTC(2026, 11, 26, 18),
+  });
+  const selected = byCode.get("Ori");
+  const layers = { lines: true, names: true, bounds: true, details: true };
+  let gradients = 0,
+    clears = 0;
+  const ctx = {
+    setTransform() {},
+    beginPath() {},
+    stroke() {},
+    fill() {},
+    moveTo() {},
+    rect() {},
+    drawImage() {},
+    fillRect() {},
+    fillText() {},
+    strokeText() {},
+    setLineDash() {},
+    measureText(name) {
+      return { width: name.length * 6 };
+    },
+    lineTo(x, y) {
+      assert.ok(Number.isFinite(x + y));
+    },
+    arc(x, y, r) {
+      assert.ok(Number.isFinite(x + y + r) && r <= 4 * 1280);
+    },
+    clearRect() {
+      clears++;
+    },
+    createRadialGradient() {
+      gradients++;
+      return { addColorStop() {} };
+    },
+  };
+  const canvas = {
+    clientWidth: 1280,
+    clientHeight: 720,
+    getContext: () => ctx,
+  };
+  globalThis.window = { devicePixelRatio: 3 };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const view = aim(selected, frame);
+  const hits = drawSky(canvas, frame, view, selected, layers);
+  assert.ok(canvas.width * canvas.height <= 4005000);
+  const hit = hits.find(({ figure }) => figure === selected);
+  assert.equal(hitTest(hits, hit.a.x, hit.a.y), selected);
+  assert.ok(gradients <= 6);
+  const before = gradients;
+  drawSky(canvas, frame, view, selected, layers);
+  assert.equal(gradients - before, 1);
+  for (const alt of [0, 0.01, -0.01, 90, -90])
+    drawSky(canvas, frame, { ...view, alt, fov: 8 }, selected, layers);
+  const lens = cameraProjection(
+    frame,
+    { quaternion: new T.Quaternion(), videoSize: [1280, 720], lens: 67 },
+    1280,
+    720,
+  );
+  const count = gradients;
+  drawSky(canvas, frame, view, selected, layers, lens);
+  assert.deepEqual(drawSky(canvas, frame, view, selected, {}, lens), []);
+  assert.equal(clears, 2);
+  assert.equal(gradients, count);
+});

@@ -1,7 +1,9 @@
 .earth-sky {
   position: fixed;
   inset: 0;
-  background: #030816;
+  background: radial-gradient(ellipse at center, #10223a, #030816);
+  --sky-top: max(14px, min(2.6vh, 32px), env(safe-area-inset-top));
+  --sky-bottom: max(14px, min(3vh, 32px), env(safe-area-inset-bottom));
   z-index: 8;
 }
 .earth-sky canvas:focus {
@@ -28,7 +30,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  top: clamp(14px, 3.4vh, 38px);
+  top: var(--sky-top);
   left: var(--gutter);
   right: var(--gutter);
   pointer-events: none;
@@ -38,7 +40,7 @@
   pointer-events: auto;
 }
 .sky-bottom {
-  bottom: clamp(14px, 3.4vh, 38px);
+  bottom: var(--sky-bottom);
   top: auto;
 }
 .sky-options,
@@ -272,14 +274,6 @@
     padding: 0 8px;
     gap: 4px;
   }
-  .sky-time {
-    flex-direction: column;
-    min-width: 160px;
-    max-width: calc(100% - 94px);
-    line-height: 1.2;
-    padding: 6px !important;
-  }
-  .sky-time svg,
   .sky-bottom button span,
   .sky-caption,
   .sky-bottom > button:first-child svg {
@@ -298,7 +292,7 @@
     left: 18px;
     right: 18px;
     top: auto;
-    bottom: calc(4vh + 61px);
+    bottom: calc(var(--sky-bottom) + 59px);
     transform: none;
   }
   .sky-details:before {
@@ -391,5 +385,292 @@
 @media (max-height: 470px) {
   .sky-details .sky-transit {
     display: none;
+  }
+}
+
+.earth-sky .glass {
+  background: linear-gradient(135deg, #12263bea, #060f1ee6);
+  border-color: #b8def733;
+  box-shadow:
+    0 5px 28px #0003,
+    inset 0 1px 0 #ffffff08;
+}
+.earth-sky canvas {
+  position: absolute;
+  touch-action: none;
+}
+.sky-live canvas {
+  cursor: crosshair;
+}
+.sky-modes-switch,
+.sky-direction {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.sky-modes-switch {
+  padding: 4px;
+  gap: 3px;
+}
+.sky-modes-switch button {
+  padding: 0 19px;
+  border-radius: 24px;
+  min-height: 36px;
+}
+.sky-modes-switch button[aria-pressed="true"] {
+  color: #061627;
+  background: linear-gradient(120deg, #c6f1ff, #85d4fa);
+  box-shadow: 0 0 18px #6acbfa30;
+}
+.sky-modes-switch button svg,
+.sky-direction svg {
+  width: 17px;
+}
+.earth-sky .sky-time {
+  position: absolute;
+  top: calc(var(--sky-top) + 54px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 12px;
+  min-height: 30px;
+  color: #c6d9ec;
+  font-weight: 500;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: #071021a8;
+  border-color: #b4d6ff22;
+}
+.sky-time svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.sky-live-dot {
+  color: #85f8ce;
+  border-left: 1px solid #a6dcff55;
+  padding-left: 10px;
+}
+.sky-direction {
+  bottom: calc(var(--sky-bottom) + 58px);
+  gap: 10px;
+  max-width: 98vw;
+  font-size: 13px;
+  padding: 10px 16px;
+}
+.sky-direction svg,
+.sky-direction span {
+  color: #95e9ff;
+}
+.sky-direction b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sky-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 22px;
+  max-width: 92vw;
+  width: 365px;
+  text-align: center;
+  line-height: 1.55;
+}
+.sky-message p {
+  font-size: 14px;
+  margin: 0 0 14px;
+}
+.sky-message button {
+  background: #204466;
+  color: #cdf3ff;
+  padding: 0 15px;
+  border-radius: 22px;
+  margin: 3px;
+}
+.sky-align input {
+  accent-color: #9ae1ff;
+}
+.sky-details .kicker {
+  color: #97dfff;
+  font-size: 10px;
+}
+.sky-details .sky-position {
+  color: #8ae9d7;
+}
+.sky-step button {
+  background: #78b5e112;
+  border: 1px solid #76c6f429;
+}
+.sky-options button[aria-pressed="true"] {
+  color: #b0e9ff;
+  background: #36618766;
+}
+@media (min-width: 740px) {
+  .sky-details {
+    background: linear-gradient(140deg, #102035e0, #070e1bd9);
+    border: 1px solid #99d2ff30;
+    border-radius: 24px;
+    padding: clamp(16px, 1.7vw, 28px);
+    width: clamp(241px, 23vw, 340px);
+    top: 50%;
+    max-height: calc(100dvh - 156px);
+    overflow: auto;
+    pointer-events: auto;
+    scrollbar-width: thin;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 20px 50px #0003;
+  }
+  .sky-details:before {
+    display: none;
+  }
+  .sky-details h2 {
+    font-size: clamp(26px, 2.7vw, 42px);
+  }
+  .sky-details .sky-step {
+    justify-content: space-between;
+    margin: 18px 0 0;
+    border-top: var(--line);
+    padding: 15px 0 0;
+    width: 100%;
+  }
+  .sky-details .sky-position {
+    margin: 18px 0;
+  }
+  .sky-details .sky-keys {
+    border-top: var(--line);
+    padding-top: 14px;
+  }
+}
+@media (max-width: 739px) and (orientation: portrait) {
+  .sky-details {
+    left: 12px;
+    right: 12px;
+    padding: 14px 15px;
+    border-radius: 20px;
+    border: 1px solid #a0d4ff30;
+    background: linear-gradient(140deg, #11243be8, #070e1bed);
+    backdrop-filter: blur(12px);
+  }
+  .sky-details:before {
+    display: none;
+  }
+  .sky-details .sky-step {
+    top: 13px;
+    right: 10px;
+    gap: 6px;
+  }
+  .sky-step button {
+    width: 32px;
+    min-height: 32px;
+  }
+  .sky-details .sky-position {
+    margin: 7px 0;
+  }
+  .sky-details .kicker {
+    font-size: 9px;
+  }
+  .earth-sky .sky-time {
+    font-size: 11px;
+    gap: 5px;
+  }
+}
+@media (max-width: 580px), (max-height: 520px) {
+  .sky-modes-switch button {
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+  .sky-head,
+  .sky-bottom {
+    left: 10px;
+    right: 10px;
+  }
+  .sky-head > button.glass {
+    width: 40px;
+    padding: 0;
+  }
+  .earth-sky .sky-time {
+    top: calc(var(--sky-top) + 50px);
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .sky-details {
+    max-height: calc(100dvh - 129px);
+    padding: 12px;
+  }
+  .earth-sky .sky-time {
+    font-size: 10px;
+    min-height: 24px;
+  }
+}
+@media (max-width: 350px) {
+  .sky-modes-switch button {
+    padding: 0 9px;
+  }
+  .sky-time svg {
+    display: none;
+  }
+}
+
+/* Compact phones and enlarged browser text leave less room for the sky. */
+@media (max-width: 310px) {
+  .sky-head,
+  .sky-bottom {
+    left: 5px;
+    right: 5px;
+  }
+  .sky-modes-switch svg {
+    display: none;
+  }
+  .sky-modes-switch button {
+    font-size: 11px;
+    padding: 0 7px;
+  }
+  .sky-options button {
+    padding: 0 4px;
+  }
+  .sky-bottom > button:first-child {
+    font-size: 0;
+  }
+  .sky-bottom > button:first-child svg {
+    display: block;
+  }
+  .sky-direction {
+    font-size: 11px;
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 600px) and (orientation: portrait) {
+  .sky-details .sky-keys,
+  .sky-details .kicker {
+    display: none;
+  }
+  .sky-details {
+    padding: 10px 12px;
+    max-height: 27dvh;
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .sky-details h2 {
+    margin-top: 0;
+    max-width: none;
+    font-size: 20px;
+  }
+  .sky-details .sky-position {
+    margin: 3px 0;
+  }
+  .sky-details .sky-step {
+    display: none;
+  }
+  .sky-tools {
+    top: 38%;
+  }
+  .sky-tools button {
+    min-height: 31px;
   }
 }

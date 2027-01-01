@@ -61,10 +61,10 @@ import { api, apiBase } from "./activity/api";
 import "./viewer.css";
 
 import { constellations } from "./sky/astronomy";
+import Sky from "./sky/Sky";
 import { skyObjects } from "./sky/guideStars";
 
 const MotionView = React.lazy(() => import("./scene/MotionView"));
-const Sky = React.lazy(() => import("./sky/Sky"));
 const initial = {
   running: !matchMedia("(prefers-reduced-motion: reduce)").matches,
   speed: 1,
@@ -1513,17 +1513,13 @@ export default function CosmicLoginApp({ login = false, signedIn = false }) {
         />
       )}
       {sky && (
-        <React.Suspense
-          fallback={<span role="status">Loading star chart…</span>}
-        >
-          <Sky
-            {...sky}
-            save={(obs) => {
-              site.current = obs;
-            }}
-            close={() => setSky(null)}
-          />
-        </React.Suspense>
+        <Sky
+          {...sky}
+          save={(obs) => {
+            site.current = obs;
+          }}
+          close={() => setSky(null)}
+        />
       )}
       {menu === "login" && <Login close={close} />}
       {menu === "horizon" && (

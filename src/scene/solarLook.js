@@ -26,6 +26,21 @@ function heading(pose) {
   return Math.atan2(forward.x, -forward.z);
 }
 
+// An estimated longer-axis field of view, corrected for the crop applied
+// by object-fit: cover. Mobile browsers generally omit lens intrinsics.
+export function cameraFov(w, h, videoWidth, videoHeight, lens) {
+  const vw = videoWidth || w,
+    vh = videoHeight || h;
+  const scale = Math.max(w / vw, h / vh);
+  return MathUtils.radToDeg(
+    2 *
+      Math.atan(
+        (Math.tan(MathUtils.degToRad(lens / 2)) * h) /
+          (scale * Math.max(vw, vh)),
+      ),
+  );
+}
+
 export function solarLook(host, { ar, video, update, invalidate }) {
   const entered = Date.now();
   let pose, headingOffset, manualNorth, calibration, stream, timer, refresh;
